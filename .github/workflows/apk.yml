@@ -1,0 +1,28 @@
+name: APK crotcut
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      RUSTUP_TOOLCHAIN: 1.101.0
+      GH_TOKEN: ${{ github.token }}
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          T=$(python -c 'import json;print(json.load(open("alat/bahan.json"))["tag"])')
+          gh release download "$T" -R kingbit11/CrotCut -p crotcut-bahan.zip -D target
+          python alat/bahan.py buka target/crotcut-bahan.zip
+          python alat/versi.py pasang "$(python alat/versi.py nomor ${{ github.run_number }})" "${{ github.server_url }}/${{ github.repository }}"
+          rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal
+          rustup target add aarch64-linux-android
+          S="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat"
+          yes | "$S" --licenses >/dev/null || true
+          "$S" "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358" >/dev/null
+          mkdir -p rahasia
+          printf crotcut123 > rahasia/android-sandi.txt
+          "$JAVA_HOME_17_X64/bin/keytool" -genkeypair -storetype PKCS12 -keystore rahasia/android.p12 -storepass crotcut123 -alias crotcut -keyalg RSA -keysize 2048 -validity 9999 -dname CN=crotcut
+          CROTCUT_SDK="$ANDROID_HOME" CROTCUT_JDK="$JAVA_HOME_17_X64" python android/buat.py --tanpa-daftar
+      - uses: actions/upload-artifact@v7
+        with: {name: crotcut-apk, path: dist/*.apk}
