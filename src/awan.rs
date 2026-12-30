@@ -22,6 +22,9 @@ const PART: u64 = 8 << 20;
 const TRIES: u32 = 6;
 const MANIFEST_MAX: u64 = 64 << 20;
 const COVER_MAX: u64 = 1 << 20;
+/// Folder CrotCut di Drive pengguna.
+const HOME: &str = "CrotCut";
+const FOLDER: &str = "application/vnd.google-apps.folder";
 
 /// Keterangan singkat untuk daftar cloud, disimpan di kolom deskripsi file.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -205,16 +208,29 @@ impl Cloud {
     }
     fn files(&self, stop: &dyn Fn() -> bool) -> Result<Vec<Remote>> {
         let (mut out, mut page) = (vec![], String::new());
+        let mine = escape(&format!("'me' in owners and trashed=false and mimeType!='{FOLDER}'"));
         loop {
             let fields = escape("nextPageToken,files(id,name,size,sha256Checksum,modifiedTime,description)");
             let next = if page.is_empty() { String::new() } else { format!("&pageToken={}", escape(&page)) };
-            let v = self.json(&format!("{}/files?spaces=appDataFolder&pageSize=1000&fields={fields}{next}", self.account.server.drive), stop)?;
+            let v = self.json(&format!("{}/files?q={mine}&spaces=drive&pageSize=1000&fields={fields}{next}", self.account.server.drive), stop)?;
             out.extend(v["files"].as_array().context("Daftar cloud tidak bisa dibaca")?.iter().map(remote));
             match v["nextPageToken"].as_str() {
                 Some(p) if p != page && !p.is_empty() => page = p.into(),
                 _ => return Ok(out),
             }
         }
+    }
+    /// Folder tujuan unggahan baru. Dibuat bila belum ada atau sudah dibuang pengguna.
+    fn folder(&self, stop: &dyn Fn() -> bool) -> Result<String> {
+        let drive = &self.account.server.drive;
+        let q = escape(&format!("'me' in owners and trashed=false and mimeType='{FOLDER}' and name='{HOME}'"));
+        let v = self.json(&format!("{drive}/files?q={q}&spaces=drive&fields={}", escape("files(id)")), stop)?;
+        if let Some(id) = v["files"][0]["id"].as_str() {
+            return Ok(id.into());
+        }
+        let (url, meta) = (format!("{drive}/files?fields=id"), json!({"name": HOME, "mimeType": FOLDER}));
+        let v: Value = self.call(stop, &|t| http(&url, Duration::from_secs(60)).post(&url).header("Authorization", format!("Bearer {t}")).send_json(&meta))?.body_mut().with_config().limit(1 << 20).read_json().context("Jawaban Google Drive tidak bisa dibaca")?;
+        v["id"].as_str().map(Into::into).context("Folder CrotCut tidak bisa dibuat di Google Drive")
     }
     /// Proyek di cloud, terbaru dulu, dan ruang Drive yang terpakai.
     pub fn list(&self) -> Result<(Vec<Item>, Option<Space>)> {
@@ -254,11 +270,11 @@ impl Cloud {
         self.memory.lock().unwrap().synced.get(&p.id).is_some_and(|s| local_hash(p).is_ok_and(|h| h == s.1))
     }
 
-    /// Unggah satu file. `over` menggantikan isi file yang sudah ada.
-    fn put(&self, name: &str, about: &str, over: Option<&str>, f: &mut File, size: u64, want: &str, stop: &dyn Fn() -> bool, sent: &mut dyn FnMut(u64)) -> Result<Remote> {
+    /// Unggah satu file ke `folder`. `over` menggantikan isi file yang sudah ada.
+    fn put(&self, name: &str, about: &str, over: Option<&str>, folder: &str, f: &mut File, size: u64, want: &str, stop: &dyn Fn() -> bool, sent: &mut dyn FnMut(u64)) -> Result<Remote> {
         let mut meta = json!({"name": name, "description": about, "mimeType": "application/octet-stream"});
         if over.is_none() {
-            meta["parents"] = json!(["appDataFolder"]);
+            meta["parents"] = json!([folder]);
         }
         let base = &self.account.server.upload;
         let url = format!("{base}{}?uploadType=resumable&fields={}", over.map_or(String::new(), |i| format!("/{}", escape(i))), escape("id,name,size,sha256Checksum,modifiedTime,description"));
@@ -419,6 +435,7 @@ impl Cloud {
         let files: Vec<Part> = parts.values().map(|x| (x.sha256.clone(), x.clone())).collect::<BTreeMap<_, _>>().into_values().collect();
         let have: BTreeSet<&str> = there.iter().filter(|r| r.name.strip_prefix("media-") == Some(&r.sha256)).map(|r| r.sha256.as_str()).collect();
         let total: u64 = files.iter().filter(|f| !have.contains(f.sha256.as_str())).map(|f| f.size).sum::<u64>().max(1);
+        let folder = self.folder(stop)?;
         let mut before = 0;
         for (path, x) in &parts {
             // Dua lokasi dengan isi yang sama cukup sekali.
@@ -427,7 +444,7 @@ impl Cloud {
             }
             let mut f = File::open(path)?;
             ensure!(f.metadata()?.len() == x.size, "{} berubah saat diunggah. Coba lagi.", x.name);
-            let r = self.put(&format!("media-{}", x.sha256), "", None, &mut f, x.size, &x.sha256, stop, &mut |n| progress(0.1 + 0.88 * (before + n) as f32 / total as f32));
+            let r = self.put(&format!("media-{}", x.sha256), "", None, &folder, &mut f, x.size, &x.sha256, stop, &mut |n| progress(0.1 + 0.88 * (before + n) as f32 / total as f32));
             if r.is_err() && !stop() {
                 // Bisa jadi isinya berubah tanpa mengubah ukuran dan waktu; hitung ulang lain kali.
                 self.remember(|m| {
@@ -446,7 +463,7 @@ impl Cloud {
         let tmp = self.data.join("unggah.tmp");
         std::fs::write(&tmp, &b)?;
         let mut f = File::open(&tmp)?;
-        let r = self.put(&name, &serde_json::to_string(&brief)?, old.first().map(|o| o.id.as_str()), &mut f, b.len() as u64, &hex(&Sha256::digest(&b)), stop, &mut |_| ());
+        let r = self.put(&name, &serde_json::to_string(&brief)?, old.first().map(|o| o.id.as_str()), &folder, &mut f, b.len() as u64, &hex(&Sha256::digest(&b)), stop, &mut |_| ());
         drop(f);
         let _ = std::fs::remove_file(&tmp);
         let r = r?;
@@ -463,7 +480,7 @@ impl Cloud {
             if was.is_none_or(|w| w.sha256 != want)
                 && let Ok(mut f) = File::open(crate::store::cover_path(&self.data, &p.id))
             {
-                let _ = self.put(&name, "", was.map(|w| w.id.as_str()), &mut f, b.len() as u64, &want, stop, &mut |_| ());
+                let _ = self.put(&name, "", was.map(|w| w.id.as_str()), &folder, &mut f, b.len() as u64, &want, stop, &mut |_| ());
             }
         }
         let local = local_hash(p)?;

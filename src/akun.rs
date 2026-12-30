@@ -13,8 +13,9 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// Folder tersembunyi milik CrotCut di Drive pengguna. File Drive lainnya tidak bisa dibaca dengan izin ini.
-pub const DRIVE: &str = "https://www.googleapis.com/auth/drive.appdata";
+/// CrotCut hanya bisa membaca file yang dibuatnya sendiri, bukan file Drive lainnya.
+/// Jangan pakai `drive.appdata`: login kode di HP ditolak Google dengan `invalid_scope`.
+pub const DRIVE: &str = "https://www.googleapis.com/auth/drive.file";
 const BROWSER_WAIT: Duration = Duration::from_secs(600);
 
 #[derive(Clone, Debug)]
