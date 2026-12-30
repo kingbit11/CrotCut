@@ -30,19 +30,19 @@ const fn c(v: u32) -> Color32 {
 }
 
 pub const DARK: Palette = Palette {
-    bg: c(0x0E1012),
-    panel: c(0x16181B),
-    raised: c(0x212429),
-    hover: c(0x2D3137),
-    line: c(0x2B2F35),
-    text: c(0xF2F4F5),
-    dim: c(0x8E949C),
-    accent: c(0x2BE3B8),
-    on_accent: c(0x03211B),
-    video: c(0x3A6EA5),
-    audio: c(0x2E8B6E),
-    title: c(0x8E5BD9),
-    fx: c(0xC7507A),
+    bg: c(0x0F0F0F),
+    panel: c(0x181818),
+    raised: c(0x232323),
+    hover: c(0x303030),
+    line: c(0x323232),
+    text: c(0xF4F4F4),
+    dim: c(0x9C9C9C),
+    accent: c(0xFFB547),
+    on_accent: c(0x1F1300),
+    video: c(0x3D7EC9),
+    audio: c(0x2F9E8F),
+    title: c(0x5A9E4B),
+    fx: c(0xD9605A),
     chosen: c(0xFFFFFF),
     danger: c(0xFF6B6B),
     ok: c(0x5CCB95),
@@ -56,12 +56,12 @@ pub const LIGHT: Palette = Palette {
     line: c(0xD3D7DC),
     text: c(0x1B1D20),
     dim: c(0x5C626B),
-    accent: c(0x0A7480),
+    accent: c(0x9A5B00),
     on_accent: c(0xFFFFFF),
     video: c(0x9CD2DA),
     audio: c(0xA9C0EC),
     title: c(0xF0C4A3),
-    fx: c(0xCFBBEE),
+    fx: c(0xF2C4C0),
     chosen: c(0x073A40),
     danger: c(0xC22F2F),
     ok: c(0x1C7D50),
@@ -129,12 +129,12 @@ pub fn setup(ctx: &egui::Context) {
             v.hyperlink_color = p.accent;
             v.selection.bg_fill = p.accent.gamma_multiply(if theme == Theme::Dark { 0.45 } else { 0.28 });
             v.selection.stroke = Stroke::new(1.0, p.accent);
-            v.window_corner_radius = CornerRadius::same(12);
+            v.window_corner_radius = CornerRadius::same(18);
             let w = &mut v.widgets;
             for (x, fill) in [(&mut w.noninteractive, p.panel), (&mut w.inactive, p.raised), (&mut w.hovered, p.hover), (&mut w.active, p.hover), (&mut w.open, p.hover)] {
                 x.bg_fill = fill;
                 x.weak_bg_fill = fill;
-                x.corner_radius = CornerRadius::same(6);
+                x.corner_radius = CornerRadius::same(10);
                 x.bg_stroke = Stroke::NONE;
                 x.fg_stroke = Stroke::new(1.0, p.text);
                 x.expansion = 0.0;
@@ -151,7 +151,7 @@ pub fn setup(ctx: &egui::Context) {
 
 /// Dialog di tengah layar dengan jarak tepi yang lega.
 pub fn modal(ctx: &egui::Context, id: &str) -> egui::Modal {
-    egui::Modal::new(egui::Id::unique(id)).frame(egui::Frame::popup(&ctx.global_style()).inner_margin(20).corner_radius(12))
+    egui::Modal::new(egui::Id::unique(id)).frame(egui::Frame::popup(&ctx.global_style()).inner_margin(20).corner_radius(18))
 }
 
 /// Lebar dialog, tidak pernah melebihi layar HP.
@@ -162,13 +162,13 @@ pub fn fit(ui: &mut egui::Ui, w: f32) {
 /// Tombol utama selebar panel.
 pub fn wide(ui: &mut egui::Ui, on: bool, text: &str) -> bool {
     let c = pal(ui.ctx());
-    let size = egui::vec2(ui.available_width(), 34.0);
+    let size = egui::vec2(ui.available_width(), 40.0);
     ui.add_enabled_ui(on, |ui| ui.add_sized(size, egui::Button::new(bold(text).color(c.on_accent)).fill(c.accent)).clicked()).inner
 }
 
 /// Panel bersudut bulat dengan celah tipis di sekelilingnya.
 pub fn card(c: &Palette, inner: i8) -> egui::Frame {
-    egui::Frame::new().fill(c.panel).corner_radius(8).outer_margin(2).inner_margin(inner)
+    egui::Frame::new().fill(c.panel).corner_radius(14).outer_margin(2).inner_margin(inner)
 }
 
 /// Deretan tab teks dengan garis bawah pada yang aktif. Mengembalikan benar bila pilihan berubah.

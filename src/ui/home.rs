@@ -109,8 +109,10 @@ pub(crate) struct Card<'a> {
 /// Kartu di komputer, baris di HP. `tools` menggambar tombolnya. Benar bila kartunya ditekan.
 pub(crate) fn card(ui: &mut egui::Ui, small: bool, w: f32, k: Card, tools: impl FnOnce(&mut egui::Ui)) -> bool {
     let c = pal(ui.ctx());
-    let art = if small { vec2(96.0, 60.0) } else { vec2(w, (w * 0.78).round()) };
-    let size = if small { vec2(w, 76.0) } else { vec2(w, art.y + 44.0) };
+    // HP memakai galeri dua kolom dengan sampul di atas, sama seperti komputer.
+    let small = false;
+    let art = vec2(w, (w * 0.7).round());
+    let size = vec2(w, art.y + 44.0);
     let (r, resp) = ui.allocate_exact_size(size, Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Proyek {}", k.name)));
     let hot = resp.hovered() || resp.has_focus();
@@ -166,7 +168,7 @@ pub(crate) fn grid<T>(ui: &mut egui::Ui, small: bool, items: &[T], mut each: imp
     let gap = if small { 8.0 } else { 14.0 };
     ui.spacing_mut().item_spacing = vec2(gap, gap);
     let all = ui.available_width() - 6.0;
-    let n = if small { 1 } else { ((all + gap) / (164.0 + gap)).floor().max(1.0) as usize };
+    let n = if small { 2 } else { ((all + gap) / (164.0 + gap)).floor().max(1.0) as usize };
     let w = (all - gap * (n as f32 - 1.0)) / n as f32;
     for row in items.chunks(n) {
         ui.horizontal(|ui| row.iter().for_each(|i| each(ui, w, i)));
@@ -214,12 +216,28 @@ impl App {
         self.next_cover();
         let c = pal(ui.ctx());
         let small = self.small;
+        if small {
+            // HP membuka daftar proyek lebih dulu.
+            let id = egui::Id::unique("beranda-awal");
+            let first = ui.data_mut(|d| {
+                let first = d.get_temp::<bool>(id).is_none();
+                d.insert_temp(id, true);
+                first
+            });
+            if first && self.awan.shelf == Shelf::Here {
+                self.go(Shelf::All);
+            }
+        }
         let shelf = self.awan.shelf;
         if small {
             ponsel::touch(ui);
-            egui::Panel::bottom("beranda-menu").exact_size(60.0).show_separator_line(false).frame(egui::Frame::new().fill(c.panel)).show(ui, |ui| self.home_tabs(ui));
+            self.home_top(ui);
+            egui::Panel::top("beranda-menu").exact_size(44.0).show_separator_line(false).frame(egui::Frame::new().fill(c.panel)).show(ui, |ui| self.home_tabs(ui));
+            if matches!(shelf, Shelf::Here | Shelf::All) {
+                egui::Panel::bottom("beranda-dok").exact_size(76.0).show_separator_line(false).frame(egui::Frame::new().fill(c.panel)).show(ui, |ui| self.home_dock(ui));
+            }
             #[cfg(target_os = "android")]
-            self.bars(shelf == Shelf::Here || self.settings.theme != "light");
+            self.bars(self.settings.theme != "light");
             if shelf == Shelf::Here {
                 egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.front_phone(ui));
                 return;
@@ -228,7 +246,9 @@ impl App {
             self.backdrop(ui);
             egui::Panel::left("beranda-samping").exact_size(204.0).resizable(false).show_separator_line(false).frame(egui::Frame::new().inner_margin(12)).show(ui, |ui| self.home_side(ui));
         }
-        self.home_top(ui);
+        if !small {
+            self.home_top(ui);
+        }
         let frame = egui::Frame::new().inner_margin(egui::Margin { left: if small { 14 } else { 22 }, right: if small { 14 } else { 16 }, top: if small { 12 } else { 2 }, bottom: 8 });
         egui::CentralPanel::default().frame(if small { frame.fill(c.bg) } else { frame }).show(ui, |ui| match shelf {
             Shelf::Here => self.front(ui),
@@ -331,7 +351,7 @@ impl App {
             ui.vertical_centered(|ui| {
                 ui.label(RichText::new(ic::FILM_SLATE).size(44.0).color(c.dim));
                 ui.label(bold("Belum ada proyek").size(15.0));
-                ui.label(RichText::new(if small { "Tekan Video baru di tab Edit untuk mulai." } else { "Tekan Buat proyek, atau tarik video ke jendela ini." }).color(c.dim));
+                ui.label(RichText::new(if small { "Tekan Proyek baru di bawah untuk mulai." } else { "Tekan Buat proyek, atau tarik video ke jendela ini." }).color(c.dim));
             });
             return;
         }
@@ -513,10 +533,11 @@ impl App {
         if self.prompt.take().is_some() {
             return true;
         }
+        let start = if self.small { Shelf::All } else { Shelf::Here };
         let to = match self.awan.shelf {
-            Shelf::Here => return false,
+            s if s == start => return false,
             Shelf::Trash if self.small => Shelf::Me,
-            _ => Shelf::Here,
+            _ => start,
         };
         self.go(to);
         true
